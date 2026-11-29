@@ -20,6 +20,7 @@ internal static class PatchLoader
         Patch(harmony, typeof(WoundView), "Start", Type.EmptyTypes, typeof(WoundViewStartPatch), null, "Postfix");
         Patch(harmony, typeof(WoundView), "UpdateView", Type.EmptyTypes, typeof(WoundViewUpdatePatch), null, "Postfix");
         Patch(harmony, typeof(PlayerCamera), "Awake", Type.EmptyTypes, typeof(PlayerCameraAwakePatch), null, "Postfix");
+        Patch(harmony, typeof(Body), "Awake", Type.EmptyTypes, typeof(BodyAwakePatch), null, "Postfix");
         PatchSetter(harmony, typeof(SpriteRenderer), "sprite", typeof(SkinSpritePatch), "Prefix");
 
         Type adaptive = typeof(Limb).Assembly.GetType("AdaptiveButton", false);

@@ -35,6 +35,8 @@ internal static class SkinMenuUI
     private static readonly Dictionary<string, Outline> _cardOutlines = new Dictionary<string, Outline>();
     private static readonly Dictionary<string, Button> _cardSelectButtons = new Dictionary<string, Button>();
     private static readonly Dictionary<string, Button> _cardSwitchButtons = new Dictionary<string, Button>();
+    private static readonly Dictionary<string, Button> _cardScaleButtons = new Dictionary<string, Button>();
+    private static readonly Dictionary<string, TextMeshProUGUI> _cardScaleLabels = new Dictionary<string, TextMeshProUGUI>();
     private static readonly Button[] _speciesButtons = new Button[3];
     private static readonly string[] _speciesLabels = { "Expie", "Milky", "Dune" };
     private static int _browseSpecies;
@@ -49,8 +51,18 @@ internal static class SkinMenuUI
     private static Button _cacheButton;
     private static bool _openOnShow;
     private static bool _cooldownShown;
+    private static GameObject _scaleWindow;
+    private static GameObject _scaleBackdrop;
+    private static TMP_InputField _scaleXInput;
+    private static TMP_InputField _scaleYInput;
+    private static Button _hitboxToggle;
+    private static TextMeshProUGUI _scaleStatus;
+    private static string _scaleSlot;
+    private static bool _scaleHitbox;
 
     internal static bool IsFolderBrowserOpen => _browserWindow != null;
+
+    internal static bool IsScaleEditorOpen => _scaleWindow != null;
 
     internal static bool IsPopupOpen => _popupWindow != null && _popupWindow.activeSelf;
 
@@ -88,6 +100,7 @@ internal static class SkinMenuUI
         if (!visible)
         {
             CloseFolderBrowser();
+            CloseScaleEditor();
             ClosePopup();
         }
 
@@ -231,6 +244,12 @@ internal static class SkinMenuUI
             if (pair.Value != null)
                 pair.Value.interactable = canChange
                     && SpriteReplacerPlugin.CharacterFolderExists(pair.Key, _browseSpecies);
+        }
+
+        foreach (var pair in _cardScaleButtons)
+        {
+            if (pair.Value != null)
+                pair.Value.interactable = canChange;
         }
 
         UpdateCooldownLabel();
@@ -501,6 +520,8 @@ internal static class SkinMenuUI
         _cardOutlines.Clear();
         _cardSelectButtons.Clear();
         _cardSwitchButtons.Clear();
+        _cardScaleButtons.Clear();
+        _cardScaleLabels.Clear();
 
         GameObject gridObj = new GameObject("CharacterGrid");
         gridObj.transform.SetParent(_popupWindow.transform, false);
@@ -604,6 +625,34 @@ internal static class SkinMenuUI
         switchButton.interactable = SkinLock.CanChangeLocal;
         switchButton.onClick.AddListener(() => OpenFolderBrowser(slot));
         _cardSwitchButtons[slot] = switchButton;
+
+        // Top-right corner: per-slot scale editor and the current scale.
+        Button scaleButton = CreateButton(card.transform, "Scale", "Scale", GameTheme.AccentColor, 12);
+        SetRect(scaleButton.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+            new Vector2(-6f, -6f), new Vector2(56f, 22f));
+        scaleButton.interactable = SkinLock.CanChangeLocal;
+        scaleButton.onClick.AddListener(() => OpenScaleEditor(slot));
+        _cardScaleButtons[slot] = scaleButton;
+
+        TextMeshProUGUI scaleLabel = CreateText(card.transform, "ScaleLabel", ScaleLabel(slot), 10,
+            GameTheme.MutedColor, TextAlignmentOptions.TopRight);
+        scaleLabel.enableWordWrapping = false;
+        SetRect(scaleLabel.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+            new Vector2(-6f, -32f), new Vector2(120f, 16f));
+        _cardScaleLabels[slot] = scaleLabel;
+    }
+
+    private static string ScaleLabel(string slot)
+    {
+        string path = Path.Combine(SpriteReplacerPlugin.SlotDirectory(slot, _browseSpecies),
+            SkinScaleSettings.FileName);
+        SkinScaleSettings scale = SkinScaleSettings.LoadFromFile(path, null);
+        if (scale.IsDefault) return string.Empty;
+
+        string text = scale.ScaleX.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+            + "x" + scale.ScaleY.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        if (scale.Hitbox) text += " +hitbox";
+        return text;
     }
 
     private static Sprite LoadHeadPreview(string slot)
@@ -648,6 +697,18 @@ internal static class SkinMenuUI
 
             if (ImageConversion.LoadImage(texture, data))
             {
+                SkinScaleSettings scale = SkinScaleSettings.LoadFromFile(
+                    Path.Combine(root, SkinScaleSettings.FileName), null);
+                if (scale.HasSpriteScale)
+                {
+                    Texture2D scaled = SkinScaleApplier.ScaleTexture(texture, scale.ScaleX, scale.ScaleY);
+                    if (!ReferenceEquals(scaled, texture))
+                    {
+                        UnityEngine.Object.Destroy(texture);
+                        texture = scaled;
+                    }
+                }
+
                 _previewTextures.Add(texture);
                 Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                     new Vector2(0.5f, 0.5f), 8f);
@@ -775,6 +836,7 @@ internal static class SkinMenuUI
     private static void CloseFromBackdrop()
     {
         CloseFolderBrowser();
+        CloseScaleEditor();
         SetPopupVisible(false);
     }
 
@@ -1233,6 +1295,212 @@ internal static class SkinMenuUI
         _listScroll = null;
         _statusText = null;
         _statusScroll = null;
+    }
+
+    internal static void CloseScaleEditor()
+    {
+        if (_scaleWindow != null) UnityEngine.Object.Destroy(_scaleWindow);
+        if (_scaleBackdrop != null) UnityEngine.Object.Destroy(_scaleBackdrop);
+
+        _scaleWindow = null;
+        _scaleBackdrop = null;
+        _scaleXInput = null;
+        _scaleYInput = null;
+        _hitboxToggle = null;
+        _scaleStatus = null;
+        _scaleSlot = null;
+    }
+
+    private static void OpenScaleEditor(string slot)
+    {
+        if (_canvas == null) return;
+
+        CloseScaleEditor();
+        _scaleSlot = slot;
+
+        string root = SpriteReplacerPlugin.SlotDirectory(slot, _browseSpecies);
+        SkinScaleSettings current = SkinScaleSettings.LoadFromFile(
+            Path.Combine(root, SkinScaleSettings.FileName), null);
+        _scaleHitbox = current.Hitbox;
+
+        GameObject backdrop = new GameObject("SkinScaleBackdrop");
+        backdrop.transform.SetParent(_canvas.transform, false);
+        RectTransform backdropRect = backdrop.AddComponent<RectTransform>();
+        SetRect(backdropRect, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        Image backdropImage = backdrop.AddComponent<Image>();
+        backdropImage.color = new Color(0f, 0f, 0f, 0.7f);
+        _scaleBackdrop = backdrop;
+
+        GameObject window = new GameObject("SkinScaleWindow");
+        window.transform.SetParent(_canvas.transform, false);
+        RectTransform rect = window.AddComponent<RectTransform>();
+        SetRect(rect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(460f, 330f));
+
+        Image background = window.AddComponent<Image>();
+        GameTheme.StylePanel(background);
+        _scaleWindow = window;
+
+        GameObject bar = new GameObject("HeaderBar");
+        bar.transform.SetParent(window.transform, false);
+        RectTransform barRect = bar.AddComponent<RectTransform>();
+        SetRect(barRect, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+            Vector2.zero, new Vector2(0f, 44f));
+        bar.AddComponent<Image>().color = GameTheme.HeaderColor;
+
+        TextMeshProUGUI header = CreateText(bar.transform, "Header",
+            "Scale " + SpriteReplacerPlugin.SpeciesPageNames[_browseSpecies] + " / "
+                + SlotFolders.DisplayName(slot),
+            20, GameTheme.TextColor, TextAlignmentOptions.MidlineLeft);
+        SetRect(header.rectTransform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+            new Vector2(-24f, 0f), Vector2.zero);
+
+        TextMeshProUGUI labelX = CreateText(window.transform, "LabelX", "Scale X", 16,
+            GameTheme.TextColor, TextAlignmentOptions.MidlineLeft);
+        SetRect(labelX.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(24f, -66f), new Vector2(90f, 28f));
+
+        _scaleXInput = CreateInputField(window.transform, "ScaleXInput");
+        SetRect(_scaleXInput.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(120f, -66f), new Vector2(300f, 32f));
+        _scaleXInput.text = current.ScaleX.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        _scaleXInput.placeholder.GetComponent<TextMeshProUGUI>().text = "1.0";
+
+        TextMeshProUGUI labelY = CreateText(window.transform, "LabelY", "Scale Y", 16,
+            GameTheme.TextColor, TextAlignmentOptions.MidlineLeft);
+        SetRect(labelY.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(24f, -106f), new Vector2(90f, 28f));
+
+        _scaleYInput = CreateInputField(window.transform, "ScaleYInput");
+        SetRect(_scaleYInput.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(120f, -106f), new Vector2(300f, 32f));
+        _scaleYInput.text = current.ScaleY.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        _scaleYInput.placeholder.GetComponent<TextMeshProUGUI>().text = "1.0";
+
+        _hitboxToggle = CreateButton(window.transform, "HitboxToggle", "", GameTheme.TextColor, 14);
+        SetRect(_hitboxToggle.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(24f, -150f), new Vector2(150f, 30f));
+        _hitboxToggle.onClick.AddListener(ToggleScaleHitbox);
+        UpdateScaleHitboxLabel();
+
+        TextMeshProUGUI hint = CreateText(window.transform, "Hint",
+            "1.0 = stock size. Hitbox also resizes the body collider.",
+            12, GameTheme.MutedColor, TextAlignmentOptions.MidlineLeft);
+        hint.enableWordWrapping = true;
+        SetRect(hint.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(184f, -150f), new Vector2(250f, 30f));
+
+        _scaleStatus = CreateText(window.transform, "ScaleStatus", "", 13,
+            GameTheme.MutedColor, TextAlignmentOptions.MidlineLeft);
+        _scaleStatus.enableWordWrapping = false;
+        SetRect(_scaleStatus.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+            new Vector2(24f, -188f), new Vector2(-48f, 24f));
+
+        Button save = CreateButton(window.transform, "Save", "Save", GameTheme.SuccessColor, 16);
+        SetRect(save.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
+            new Vector2(24f, 24f), new Vector2(130f, 32f));
+        save.onClick.AddListener(SaveScale);
+
+        Button reset = CreateButton(window.transform, "Reset", "Reset", GameTheme.WarningColor, 16);
+        SetRect(reset.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
+            new Vector2(166f, 24f), new Vector2(110f, 32f));
+        reset.onClick.AddListener(ResetScale);
+
+        Button close = CreateButton(window.transform, "Close", "Close", GameTheme.DangerColor, 16);
+        SetRect(close.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+            new Vector2(-24f, 24f), new Vector2(90f, 32f));
+        close.onClick.AddListener(CloseScaleEditor);
+    }
+
+    private static void ToggleScaleHitbox()
+    {
+        _scaleHitbox = !_scaleHitbox;
+        UpdateScaleHitboxLabel();
+    }
+
+    private static void UpdateScaleHitboxLabel()
+    {
+        if (_hitboxToggle == null) return;
+        TMP_Text label = _hitboxToggle.GetComponentInChildren<TMP_Text>();
+        if (label == null) return;
+        label.text = "Hitbox: " + (_scaleHitbox ? "ON" : "OFF");
+        label.color = _scaleHitbox ? GameTheme.SuccessColor : GameTheme.MutedColor;
+    }
+
+    private static void SetScaleStatus(string text, Color color)
+    {
+        if (_scaleStatus == null) return;
+        _scaleStatus.text = text;
+        _scaleStatus.color = color;
+    }
+
+    private static string ScaleFilePath()
+    {
+        return Path.Combine(SpriteReplacerPlugin.SlotDirectory(_scaleSlot, _browseSpecies),
+            SkinScaleSettings.FileName);
+    }
+
+    private static void ReloadScaleIfActive()
+    {
+        if (_browseSpecies == SpriteReplacerPlugin.ActiveSpecies &&
+            SpriteReplacerPlugin.ActiveSlot == _scaleSlot)
+        {
+            SpriteReplacerPlugin.SwitchToSlot(_scaleSlot, true);
+        }
+    }
+
+    private static void SaveScale()
+    {
+        if (_scaleSlot == null || _scaleXInput == null || _scaleYInput == null) return;
+
+        if (!SkinScaleSettings.TryParseFloat(_scaleXInput.text, out float x))
+        {
+            SetScaleStatus("Scale X is not a number.", GameTheme.DangerColor);
+            return;
+        }
+        if (!SkinScaleSettings.TryParseFloat(_scaleYInput.text, out float y))
+        {
+            SetScaleStatus("Scale Y is not a number.", GameTheme.DangerColor);
+            return;
+        }
+
+        var settings = new SkinScaleSettings
+        {
+            ScaleX = SkinScaleSettings.ClampScale(x),
+            ScaleY = SkinScaleSettings.ClampScale(y),
+            Hitbox = _scaleHitbox
+        };
+
+        string path = ScaleFilePath();
+        if (!SkinScaleSettings.SaveToFile(path, settings))
+        {
+            SetScaleStatus("Could not write " + path, GameTheme.DangerColor);
+            return;
+        }
+
+        SetScaleStatus("Saved scaleX=" + settings.ScaleX + " scaleY=" + settings.ScaleY +
+            " hitbox=" + settings.Hitbox, GameTheme.SuccessColor);
+        if (SpriteReplacerPlugin.Log != null)
+            SpriteReplacerPlugin.Log.LogInfo("Saved skin scale for " + path);
+
+        ReloadScaleIfActive();
+        BuildGrid();
+    }
+
+    private static void ResetScale()
+    {
+        if (_scaleSlot == null) return;
+
+        string path = ScaleFilePath();
+        SkinScaleSettings.TryDeleteFile(path);
+        _scaleHitbox = false;
+        UpdateScaleHitboxLabel();
+        if (_scaleXInput != null) _scaleXInput.text = "1";
+        if (_scaleYInput != null) _scaleYInput.text = "1";
+
+        SetScaleStatus("Scale reset to 1x1, no hitbox change.", GameTheme.WarningColor);
+        ReloadScaleIfActive();
+        BuildGrid();
     }
 
     private static TextMeshProUGUI CreateText(Transform parent, string name, string text, int size, Color color,

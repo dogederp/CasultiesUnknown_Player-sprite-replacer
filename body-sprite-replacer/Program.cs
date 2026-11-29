@@ -26,6 +26,8 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
     public static string SpritesPath => Path.Combine(Paths.PluginPath, "CustomSprites");
     public static Dictionary<string, Sprite> LoadedSprites = new Dictionary<string, Sprite>();
     internal static readonly HashSet<string> ColoredWoundSprites = new HashSet<string>();
+    // Scale of the active slot, read from its scale.txt. Default is 1x1, no hitbox change.
+    internal static SkinScaleSettings ActiveScale = SkinScaleSettings.Default;
     internal static ManualLogSource Log;
 
     private static string _activeSlot = SlotFolders.DefaultFolder;
@@ -261,7 +263,7 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
                 }
             }
 
-            if (SkinMenuUI.IsFolderBrowserOpen) return;
+            if (SkinMenuUI.IsFolderBrowserOpen || SkinMenuUI.IsScaleEditorOpen) return;
             if (IsInputFieldFocused()) return;
 
             foreach (var kvp in KeyMapping)
@@ -564,6 +566,19 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
         ColoredWoundSprites.Clear();
 
         string root = SlotDirectory(character, species);
+
+        var scaleWarnings = new List<string>();
+        ActiveScale = SkinScaleSettings.LoadFromFile(
+            Path.Combine(root, SkinScaleSettings.FileName), scaleWarnings);
+        foreach (string warning in scaleWarnings)
+            Log.LogWarning(warning);
+        if (ActiveScale.HasSpriteScale || ActiveScale.Hitbox)
+        {
+            Log.LogInfo("Skin scale for " + SpeciesNames[species] + "/" + character + ": " +
+                "scaleX=" + ActiveScale.ScaleX + " scaleY=" + ActiveScale.ScaleY +
+                " hitbox=" + ActiveScale.Hitbox);
+        }
+
         LoadSpritesFromFolder(root, "Body");
         LoadSpritesFromFolder(root, "Head");
         LoadSpritesFromFolder(root, "WoundView");
@@ -713,6 +728,18 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
                 continue;
             }
 
+            // The slot's scale.txt resizes the in-game sprites. The wound
+            // view is screen-space art and keeps its original size.
+            if ((subfolder == "Body" || subfolder == "Head") && ActiveScale.HasSpriteScale)
+            {
+                Texture2D scaled = SkinScaleApplier.ScaleTexture(tex, ActiveScale.ScaleX, ActiveScale.ScaleY);
+                if (!ReferenceEquals(scaled, tex))
+                {
+                    UnityEngine.Object.Destroy(tex);
+                    tex = scaled;
+                }
+            }
+
             Sprite sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 8f);
             sprite.name = spriteName;
             LoadedSprites[key] = sprite;
@@ -816,8 +843,24 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
             }
         }
 
+        ApplyHitboxToAll();
+
         WoundViewIntegration.ApplyAll();
         DefaultSpriteExport.ExportNew();
+    }
+
+    // Applies the active slot's hitbox scale to every body this client owns.
+    // Bodies that cannot take a skin keep their original hitbox.
+    internal static void ApplyHitboxToAll()
+    {
+        foreach (Body body in UnityEngine.Object.FindObjectsOfType<Body>())
+        {
+            if (body == null) continue;
+            if (MpBody.CanApply(body))
+                SkinScaleApplier.ApplyToBody(body, ActiveScale);
+            else
+                SkinScaleApplier.RestoreBody(body);
+        }
     }
 
     public static void ApplyReplacement(Limb limb)
@@ -1045,5 +1088,17 @@ public class PlayerCameraAwakePatch
     {
         SpriteReplacerPlugin.SyncSpeciesCache();
         WoundViewIntegration.ApplyAll();
+    }
+}
+
+[HarmonyPatch(typeof(Body), "Awake")]
+public class BodyAwakePatch
+{
+    static void Postfix(Body __instance)
+    {
+        // A new body spawns with the stock hitbox. Re-apply the active slot's
+        // hitbox scale right after the game captured its original size.
+        if (!MpBody.CanApply(__instance)) return;
+        SkinScaleApplier.ApplyToBody(__instance, SpriteReplacerPlugin.ActiveScale);
     }
 }
