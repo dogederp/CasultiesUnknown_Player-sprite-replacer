@@ -68,6 +68,20 @@ internal static class DefaultSpriteExport
                 written += Write(dir, pair.Key + SideSprites.RightSuffix + ".png", pair.Value, false);
                 written += Write(dir, pair.Key + SideSprites.LeftSuffix + ".png", pair.Value, true);
             }
+
+            // Five body sprites are drawn on two limbs. Give each copy its own
+            // template, so a skin can colour the left and right limb apart.
+            if (folder == "Body" && LimbParts.IsSharedPart(pair.Key))
+            {
+                written += Write(dir, pair.Key + SideSprites.LeftSuffix + SideSprites.FrontSuffix + ".png",
+                    pair.Value, true);
+                written += Write(dir, pair.Key + SideSprites.LeftSuffix + SideSprites.BackSuffix + ".png",
+                    pair.Value, true);
+                written += Write(dir, pair.Key + SideSprites.RightSuffix + SideSprites.FrontSuffix + ".png",
+                    pair.Value, false);
+                written += Write(dir, pair.Key + SideSprites.RightSuffix + SideSprites.BackSuffix + ".png",
+                    pair.Value, false);
+            }
         }
 
         if (written > 0)

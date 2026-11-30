@@ -519,7 +519,7 @@ internal static class SkinImporter
         foreach (string png in GetPngFiles(bodyDir))
         {
             string name = Path.GetFileNameWithoutExtension(png);
-            if (SideSprites.TryParse(name, out string baseName, out _)) name = baseName;
+            name = SideSprites.BaseName(name);
             if (headNames.Contains(name)) headFiles.Add(png);
         }
 
@@ -585,12 +585,9 @@ internal static class SkinImporter
             if (!Path.GetExtension(file).Equals(".png", StringComparison.OrdinalIgnoreCase)) continue;
 
             string name = Path.GetFileNameWithoutExtension(file);
-            string baseName = name;
-            if ((subfolder == "Body" || subfolder == "Head") &&
-                SideSprites.TryParse(name, out string parsed, out _))
-            {
-                baseName = parsed;
-            }
+            string baseName = (subfolder == "Body" || subfolder == "Head")
+                ? SideSprites.BaseName(name)
+                : name;
 
             if (!allowed.Contains(baseName))
             {
@@ -616,11 +613,8 @@ internal static class SkinImporter
     private static bool IsKnownPng(string file, string subfolder, HashSet<string> allowed)
     {
         string name = Path.GetFileNameWithoutExtension(file);
-        if ((subfolder == "Body" || subfolder == "Head") &&
-            SideSprites.TryParse(name, out string baseName, out _))
-        {
-            name = baseName;
-        }
+        if (subfolder == "Body" || subfolder == "Head")
+            name = SideSprites.BaseName(name);
         return allowed.Contains(name);
     }
 

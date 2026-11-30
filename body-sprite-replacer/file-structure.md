@@ -90,8 +90,25 @@ Body/
   experimentUpTorso_right.png
 ```
 
+A `Body` PNG can also have a `_front` or a `_back` suffix after the facing. The suffix selects one copy of a limb that the game draws twice. The order is facing, then copy: `experimentFoot_left_front.png`.
+
 A missing side file falls back to the file without a suffix. A skin with no side files works as before. `WoundView` does not use the suffix. The import copies the suffix and keeps the shared name as the sprite name.
 
 Each species `default` folder gets a `_left` and a `_right` template for every Body and Head sprite it holds. `_right` is the stock art. `_left` is the stock art mirrored, which is how the game shows it when the player faces left. Both are templates. A template that is already on disk is never overwritten.
+
+A Body sprite that the game draws on two limbs also gets the four copy templates. The five shared parts are the upper arm, the forearm, the thigh, the crus, and the foot. The mod reads the limb object name to pick the copy:
+
+```text
+Body/
+  experimentFoot.png
+  experimentFoot_left.png
+  experimentFoot_right.png
+  experimentFoot_left_front.png
+  experimentFoot_left_back.png
+  experimentFoot_right_front.png
+  experimentFoot_right_back.png
+```
+
+`_front` is the limb the game calls `FootF`, the character's right foot. `_back` is `FootB`, the left foot. The hands have one sprite each, so they get no copy template.
 
 `CustomSprites/BaseSprites_woundview/BaseSprites` is a reference folder. The mod does not load it.
