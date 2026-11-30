@@ -88,8 +88,9 @@ internal sealed class MpSkinPackage
                 HashSet<string> known = folder == "Body" ? SkinImporter.BodyNames : SkinImporter.HeadNames;
                 if (!known.Contains(baseName)) continue;
 
-                string key = SideSprites.TryParse(name, out string parsedBase, out bool isRight)
-                    ? SideSprites.Key(parsedBase, isRight)
+                string key = SideSprites.TryParse(name, out string parsedBase, out bool hasFacing,
+                    out bool isRight, out LimbSide limbSide)
+                    ? SideSprites.Key(parsedBase, hasFacing, isRight, limbSide)
                     : name;
                 if (package.Sprites.ContainsKey(key)) continue;
                 if (!MpSkinRules.EntrySizeOk(entry.Length)) return Reject(package);

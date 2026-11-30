@@ -31,6 +31,10 @@ internal static class SkinMenuUI
     private static bool _visible;
     private static Sprite _placeholder;
 
+    // Every preview fits in this box, so a wide head does not fill the card.
+    private const float PreviewWidth = 120f;
+    private const float PreviewHeight = 84f;
+
     private static readonly Dictionary<string, Image> _cardBackgrounds = new Dictionary<string, Image>();
     private static readonly Dictionary<string, Outline> _cardOutlines = new Dictionary<string, Outline>();
     private static readonly Dictionary<string, Button> _cardSelectButtons = new Dictionary<string, Button>();
@@ -562,12 +566,17 @@ internal static class SkinMenuUI
         previewObj.transform.SetParent(card.transform, false);
         RectTransform previewRect = previewObj.AddComponent<RectTransform>();
         SetRect(previewRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 14f), new Vector2(216f, 96f));
+            new Vector2(0f, 14f), new Vector2(PreviewWidth, PreviewHeight));
 
         Image preview = previewObj.AddComponent<Image>();
-        preview.sprite = LoadHeadPreview(slot);
+        Sprite headSprite = LoadHeadPreview(slot, out Sprite eyeSprite);
+        preview.sprite = headSprite;
         preview.preserveAspect = true;
         preview.color = hasSkin ? Color.white : new Color(1f, 1f, 1f, 0.35f);
+
+        // The game draws the eye on its own renderer above the head layer.
+        // The preview must draw both, or a stock head looks eyeless.
+        CreatePreviewEye(previewObj.transform, headSprite, eyeSprite, preview.color);
 
         // The slot number sits in the top-left corner. There is no text under
         // the preview.
@@ -606,27 +615,15 @@ internal static class SkinMenuUI
         _cardSwitchButtons[slot] = switchButton;
     }
 
-    private static Sprite LoadHeadPreview(string slot)
+    // The game draws the body head on two layers: a head sprite and an eye
+    // sprite. The stock Exp head is an eyeless 26 by 12 layer, so a preview
+    // that shows only the head has no face. Load the eye layer too.
+    private static Sprite LoadHeadPreview(string slot, out Sprite eyeSprite)
     {
+        eyeSprite = null;
+
         string root = SpriteReplacerPlugin.SlotDirectory(slot, _browseSpecies);
-        string path = null;
-        string[] names =
-        {
-            "experimentHead",
-            "experimentHeadBack",
-            "milkyheadback",
-            "duneHeadBack",
-            "duneHeadMouth"
-        };
-
-        foreach (string name in names)
-        {
-            string candidate = Path.Combine(root, "Head", name + ".png");
-            if (!File.Exists(candidate)) continue;
-            path = candidate;
-            break;
-        }
-
+        string path = FindPreviewFile(root, HeadPreviewNames(_browseSpecies));
         if (path == null)
         {
             string headDir = Path.Combine(root, "Head");
@@ -639,6 +636,103 @@ internal static class SkinMenuUI
 
         if (path == null) return _placeholder;
 
+        Sprite head = LoadPreviewSprite(path, slot + "_preview");
+        if (head == null) return _placeholder;
+
+        if (IsLayeredHead(path))
+        {
+            string eyePath = FindPreviewFile(root, EyePreviewNames(_browseSpecies));
+            if (eyePath != null) eyeSprite = LoadPreviewSprite(eyePath, slot + "_preview_eye");
+        }
+
+        return head;
+    }
+
+    private static string[] HeadPreviewNames(int species)
+    {
+        if (species == 1)
+        {
+            return new[]
+            {
+                "milkyheadback",
+                "milkyheadbackmouthopen",
+                "milkyheadbackmouthhalfopen",
+                "experimentHead",
+                "experimentHeadBack"
+            };
+        }
+
+        if (species == 2)
+        {
+            return new[]
+            {
+                "duneHeadBack",
+                "duneHeadMouth",
+                "duneHeadMouthHalf",
+                "experimentHead",
+                "experimentHeadBack"
+            };
+        }
+
+        return new[]
+        {
+            "experimentHead",
+            "experimentHeadBack",
+            "experimentHeadBackMouth",
+            "experimentHeadBackMouthMini"
+        };
+    }
+
+    private static string[] EyePreviewNames(int species)
+    {
+        if (species == 1) return new[] { "milkyeyeopen", "experimentEyeOpen" };
+        if (species == 2) return new[] { "duneEyes", "experimentEyeOpen" };
+        return new[] { "experimentEyeOpen" };
+    }
+
+    private static string FindPreviewFile(string root, string[] names)
+    {
+        foreach (string name in names)
+        {
+            string candidate = Path.Combine(root, "Head", name + ".png");
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        return null;
+    }
+
+    // A head layer has no face of its own. The eye layer goes on top.
+    private static bool IsLayeredHead(string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        return name.IndexOf("headback", StringComparison.OrdinalIgnoreCase) >= 0 ||
+               name.IndexOf("headmouth", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    // The eye keeps the head's pixel scale, so the two layers line up.
+    private static void CreatePreviewEye(Transform parent, Sprite head, Sprite eye, Color color)
+    {
+        if (head == null || eye == null) return;
+
+        float headWidth = Mathf.Max(1f, head.texture.width);
+        float headHeight = Mathf.Max(1f, head.texture.height);
+        float unit = Mathf.Min(PreviewWidth / headWidth, PreviewHeight / headHeight);
+
+        GameObject eyeObj = new GameObject("PreviewEye");
+        eyeObj.transform.SetParent(parent, false);
+        RectTransform eyeRect = eyeObj.AddComponent<RectTransform>();
+        SetRect(eyeRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(eye.texture.width * unit, eye.texture.height * unit));
+
+        Image image = eyeObj.AddComponent<Image>();
+        image.sprite = eye;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        image.color = color;
+    }
+
+    private static Sprite LoadPreviewSprite(string path, string name)
+    {
         Texture2D texture = null;
         try
         {
@@ -651,7 +745,7 @@ internal static class SkinMenuUI
                 _previewTextures.Add(texture);
                 Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                     new Vector2(0.5f, 0.5f), 8f);
-                sprite.name = slot + "_preview";
+                sprite.name = name;
                 return sprite;
             }
 
@@ -660,10 +754,10 @@ internal static class SkinMenuUI
         catch (Exception ex)
         {
             if (texture != null) UnityEngine.Object.Destroy(texture);
-            SpriteReplacerPlugin.Log.LogWarning("Could not load preview for " + slot + ": " + ex.Message);
+            SpriteReplacerPlugin.Log.LogWarning("Could not load preview " + path + ": " + ex.Message);
         }
 
-        return _placeholder;
+        return null;
     }
 
     private static void ClearPreviewTextures()

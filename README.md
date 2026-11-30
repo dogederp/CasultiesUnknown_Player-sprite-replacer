@@ -112,7 +112,26 @@ Body/
 - Draw each side sprite as it appears on screen. The mod cancels the game's body mirror for a side sprite.
 - The suffix works in `Body` and `Head`. The `WoundView` folder keeps the plain names.
 - The slot preview uses the shared head sprite. The side art shows in the game.
-- Add side sprites to a slot, not to `default`. The import keeps the suffix.
+- Every `default` folder has a `_left` and a `_right` template for each Body and Head sprite. `_right` is the stock art. `_left` is the mirrored stock art. Copy both into a slot and edit them. The import keeps the suffix.
+
+### Per-limb sprites
+
+The game draws five body sprites on two limbs each: the upper arm, the forearm, the thigh, the crus, and the foot. Add `_front` or `_back` after the facing to give each copy its own art:
+
+```text
+Body/
+  experimentFoot.png                     shared, both feet
+  experimentFoot_left.png                facing left, both feet
+  experimentFoot_left_front.png          facing left, one foot
+  experimentFoot_left_back.png           facing left, the other foot
+```
+
+- `_front` is the limb the game calls `FootF`, the character's right foot.
+- `_back` is `FootB`, the character's left foot.
+- A missing file falls back to the facing file, then to the copy file, then to the shared file.
+- The copy suffix works in `Body`. A Head sprite has one copy.
+- The `default/Body` folder has all four facing and copy templates for the five shared parts.
+- The hands already have one sprite each: `experimentHandF` and `experimentHandB`. They need no copy suffix.
 
 A different image size is allowed. The mod shows a warning, and the sprite can look larger or smaller in the game.
 

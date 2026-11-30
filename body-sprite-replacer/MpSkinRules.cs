@@ -5,9 +5,10 @@ using System;
 internal static class MpSkinRules
 {
     internal const int MaxZipBytes = 4 * 1024 * 1024;
-    // A slot can hold the Experiment, Milky, and Dune sets together, and each
-    // Body or Head name can have a shared, a left, and a right PNG.
-    internal const int MaxEntries = 384;
+    // A slot can hold the Experiment, Milky, and Dune sets together. Each Body
+    // or Head name can have a shared, a left, and a right PNG, and the five
+    // shared body parts can add a front and a back copy per facing.
+    internal const int MaxEntries = 768;
     internal const int MaxEntryBytes = 1024 * 1024;
     internal const int MaxUncompressedBytes = 16 * 1024 * 1024;
     internal const int MaxTextureSize = 2048;

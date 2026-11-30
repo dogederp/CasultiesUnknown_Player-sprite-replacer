@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System;
 
-[BepInPlugin("com.yourname.spritereplacer", "Sprite Replacer", "2.2.0")]
+[BepInPlugin("com.yourname.spritereplacer", "Sprite Replacer", "2.3.0")]
 [BepInDependency("net.cucorelib", BepInDependency.DependencyFlags.SoftDependency)]
 public class SpriteReplacerPlugin : BaseUnityPlugin
 {
@@ -666,11 +666,26 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
         Alias(sprites, "headOuterDune", "headoutline");
     }
 
+    private static readonly string[] AliasSuffixes =
+    {
+        "",
+        SideSprites.LeftSuffix,
+        SideSprites.RightSuffix,
+        SideSprites.FrontSuffix,
+        SideSprites.BackSuffix,
+        SideSprites.LeftSuffix + SideSprites.FrontSuffix,
+        SideSprites.LeftSuffix + SideSprites.BackSuffix,
+        SideSprites.RightSuffix + SideSprites.FrontSuffix,
+        SideSprites.RightSuffix + SideSprites.BackSuffix
+    };
+
     private static void Alias(IDictionary<string, Sprite> sprites, string liveName, string sourceName)
     {
-        AliasOne(sprites, liveName, sourceName);
-        AliasOne(sprites, liveName + SideSprites.LeftSuffix, sourceName + SideSprites.LeftSuffix);
-        AliasOne(sprites, liveName + SideSprites.RightSuffix, sourceName + SideSprites.RightSuffix);
+        for (int i = 0; i < AliasSuffixes.Length; i++)
+        {
+            string suffix = AliasSuffixes[i];
+            AliasOne(sprites, liveName + suffix, sourceName + suffix);
+        }
     }
 
     private static void AliasOne(IDictionary<string, Sprite> sprites, string liveName, string sourceName)
@@ -697,10 +712,11 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
             // Only the body and the head use the side suffix. The wound view
             // keeps its plain names.
             bool sideFolder = subfolder == "Body" || subfolder == "Head";
-            if (sideFolder && SideSprites.TryParse(fileName, out string baseName, out bool isRight))
+            if (sideFolder && SideSprites.TryParse(fileName, out string baseName, out bool hasFacing,
+                out bool isRight, out LimbSide limbSide))
             {
                 spriteName = baseName;
-                key = SideSprites.Key(baseName, isRight);
+                key = SideSprites.Key(baseName, hasFacing, isRight, limbSide);
             }
 
             byte[] data = File.ReadAllBytes(file);
@@ -734,19 +750,38 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
         return false;
     }
 
-    // Reads the side sprite for the current facing. A missing side file falls
-    // back to the shared file. The returned sprite keeps the base name, so the
-    // next direction change can find the other side.
+    // Reads the most specific sprite for this body and this limb copy. The
+    // order is facing and copy, facing, copy, then the shared file. A side
+    // sprite keeps the base name, so the next direction change finds the
+    // other side.
     internal static bool TryGetSprite(IReadOnlyDictionary<string, Sprite> sprites, string name,
-        Body body, out Sprite sprite, out bool side)
+        Body body, LimbSide limbSide, out Sprite sprite, out bool side)
     {
         sprite = null;
         side = false;
         if (sprites == null || string.IsNullOrEmpty(name)) return false;
 
-        if (body != null && sprites.TryGetValue(SideSprites.Key(name, body.isRight), out sprite))
+        bool hasBody = body != null;
+
+        if (hasBody && limbSide != LimbSide.None &&
+            sprites.TryGetValue(SideSprites.Key(name, true, body.isRight, limbSide), out sprite))
         {
             side = true;
+            return true;
+        }
+
+        if (hasBody && sprites.TryGetValue(SideSprites.Key(name, true, body.isRight, LimbSide.None),
+            out sprite))
+        {
+            side = true;
+            return true;
+        }
+
+        // A copy-only file is drawn in the stock orientation, so it does not
+        // cancel the body mirror.
+        if (limbSide != LimbSide.None &&
+            sprites.TryGetValue(SideSprites.Key(name, false, false, limbSide), out sprite))
+        {
             return true;
         }
 
@@ -832,7 +867,9 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
         {
             DefaultSpriteExport.Capture(sr.sprite);
 
-            if (TryGetSprite(LoadedSprites, sr.sprite.name, body, out Sprite replacement, out bool side))
+            LimbSide limbSide = LimbParts.Of(limb.gameObject.name);
+            if (TryGetSprite(LoadedSprites, sr.sprite.name, body, limbSide,
+                out Sprite replacement, out bool side))
                 sr.sprite = replacement;
 
             ApplySideFlip(sr, side, body);
@@ -851,7 +888,8 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
         {
             DefaultSpriteExport.Capture(sr.sprite);
 
-            if (TryGetSprite(LoadedSprites, sr.sprite.name, body, out Sprite replacement, out bool side))
+            if (TryGetSprite(LoadedSprites, sr.sprite.name, body, LimbSide.None,
+                out Sprite replacement, out bool side))
                 sr.sprite = replacement;
 
             ApplySideFlip(sr, side, body);
@@ -918,7 +956,7 @@ public class SpriteReplacerPlugin : BaseUnityPlugin
     {
         DefaultSpriteExport.Capture(s);
 
-        if (s != null && TryGetSprite(LoadedSprites, s.name, body, out Sprite r, out _))
+        if (s != null && TryGetSprite(LoadedSprites, s.name, body, LimbSide.None, out Sprite r, out _))
             return r;
         return s;
     }
