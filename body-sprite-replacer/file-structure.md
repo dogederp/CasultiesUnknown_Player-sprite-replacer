@@ -92,4 +92,6 @@ Body/
 
 A missing side file falls back to the file without a suffix. A skin with no side files works as before. `WoundView` does not use the suffix. The import copies the suffix and keeps the shared name as the sprite name.
 
+Each species `default` folder gets a `_left` and a `_right` template for every Body and Head sprite it holds. `_right` is the stock art. `_left` is the stock art mirrored, which is how the game shows it when the player faces left. Both are templates. A template that is already on disk is never overwritten.
+
 `CustomSprites/BaseSprites_woundview/BaseSprites` is a reference folder. The mod does not load it.

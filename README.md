@@ -112,7 +112,7 @@ Body/
 - Draw each side sprite as it appears on screen. The mod cancels the game's body mirror for a side sprite.
 - The suffix works in `Body` and `Head`. The `WoundView` folder keeps the plain names.
 - The slot preview uses the shared head sprite. The side art shows in the game.
-- Add side sprites to a slot, not to `default`. The import keeps the suffix.
+- Every `default` folder has a `_left` and a `_right` template for each Body and Head sprite. `_right` is the stock art. `_left` is the mirrored stock art. Copy both into a slot and edit them. The import keeps the suffix.
 
 A different image size is allowed. The mod shows a warning, and the sprite can look larger or smaller in the game.
 

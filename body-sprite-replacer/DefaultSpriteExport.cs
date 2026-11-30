@@ -42,6 +42,8 @@ internal static class DefaultSpriteExport
 
     // Writes only the files that are not on disk yet. A user can delete one
     // file to get a fresh copy, and an edited file is never overwritten.
+    // A Body or Head sprite also gets a _right and a _left template, so each
+    // side can be edited from the stock art.
     internal static int ExportNew()
     {
         if (Captured.Count == 0) return 0;
@@ -54,22 +56,17 @@ internal static class DefaultSpriteExport
             if (folder == null) continue;
 
             string root = Path.Combine(SpriteReplacerPlugin.SpeciesRoot(SpeciesFolder(pair.Key)), FolderName);
-            string path = Path.Combine(root, folder, pair.Key + ".png");
-            if (File.Exists(path)) continue;
+            string dir = Path.Combine(root, folder);
 
-            byte[] png = Encode(pair.Value);
-            if (png == null) continue;
+            written += Write(dir, pair.Key + ".png", pair.Value, false);
 
-            try
+            // The wound view has no facing direction.
+            if (folder == "Body" || folder == "Head")
             {
-                Directory.CreateDirectory(Path.Combine(root, folder));
-                File.WriteAllBytes(path, png);
-                written++;
-            }
-            catch (Exception ex)
-            {
-                SpriteReplacerPlugin.Log.LogWarning(
-                    "Could not export default sprite " + path + ": " + ex.Message);
+                // The stock art faces right. The game mirrors it to face left,
+                // so the left template is the mirrored stock art.
+                written += Write(dir, pair.Key + SideSprites.RightSuffix + ".png", pair.Value, false);
+                written += Write(dir, pair.Key + SideSprites.LeftSuffix + ".png", pair.Value, true);
             }
         }
 
@@ -79,7 +76,29 @@ internal static class DefaultSpriteExport
         return written;
     }
 
-    private static byte[] Encode(Sprite sprite)
+    private static int Write(string dir, string fileName, Sprite sprite, bool mirror)
+    {
+        string path = Path.Combine(dir, fileName);
+        if (File.Exists(path)) return 0;
+
+        byte[] png = Encode(sprite, mirror);
+        if (png == null) return 0;
+
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(path, png);
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            SpriteReplacerPlugin.Log.LogWarning(
+                "Could not export default sprite " + path + ": " + ex.Message);
+            return 0;
+        }
+    }
+
+    private static byte[] Encode(Sprite sprite, bool mirror)
     {
         Texture2D source = null;
 
@@ -87,6 +106,7 @@ internal static class DefaultSpriteExport
         RenderTexture previous = RenderTexture.active;
         Texture2D full = null;
         Texture2D cropped = null;
+        Texture2D flipped = null;
 
         try
         {
@@ -129,6 +149,12 @@ internal static class DefaultSpriteExport
                 image = cropped;
             }
 
+            if (mirror)
+            {
+                flipped = Mirror(image);
+                if (flipped != null) image = flipped;
+            }
+
             return ImageConversion.EncodeToPNG(image);
         }
         catch (Exception ex)
@@ -141,8 +167,33 @@ internal static class DefaultSpriteExport
         {
             RenderTexture.active = previous;
             if (rt != null) RenderTexture.ReleaseTemporary(rt);
+            if (flipped != null) UnityEngine.Object.Destroy(flipped);
             if (cropped != null) UnityEngine.Object.Destroy(cropped);
             if (full != null) UnityEngine.Object.Destroy(full);
         }
+    }
+
+    // Horizontal mirror. The left template is the stock art as the game shows
+    // it when the player faces left.
+    private static Texture2D Mirror(Texture2D source)
+    {
+        int width = source.width;
+        int height = source.height;
+        if (width <= 0 || height <= 0) return null;
+
+        Color32[] pixels = source.GetPixels32();
+        var mirrored = new Color32[pixels.Length];
+
+        for (int y = 0; y < height; y++)
+        {
+            int row = y * width;
+            for (int x = 0; x < width; x++)
+                mirrored[row + width - 1 - x] = pixels[row + x];
+        }
+
+        Texture2D result = new Texture2D(width, height, TextureFormat.RGBA32, false);
+        result.SetPixels32(mirrored);
+        result.Apply();
+        return result;
     }
 }
