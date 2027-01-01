@@ -16,6 +16,9 @@ internal sealed class MpSkinPackage
     internal string ContentHash;
     internal byte[] Zip;
     internal Dictionary<string, Sprite> Sprites;
+    // Per-skin scale shipped inside the zip as scale.txt. Receivers resample
+    // the Body/Head textures with it, so remote players see the same size.
+    internal SkinScaleSettings Scale = SkinScaleSettings.Default;
     internal readonly List<Texture2D> Textures = new List<Texture2D>();
 
     internal static MpSkinPackage FromSlot(string slot)
@@ -30,6 +33,8 @@ internal sealed class MpSkinPackage
         using var content = SHA256.Create();
         using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, true))
         {
+            // scale.txt goes first so receivers can read it before the PNGs.
+            AddScaleFile(zip, root, content);
             AddFolder(zip, Path.Combine(root, "Body"), "Body", SkinImporter.BodyNames, content);
             AddFolder(zip, Path.Combine(root, "Head"), "Head", SkinImporter.HeadNames, content);
         }
@@ -66,6 +71,27 @@ internal sealed class MpSkinPackage
         try
         {
             using var zip = new ZipArchive(new MemoryStream(zipBytes), ZipArchiveMode.Read);
+
+            // Read scale.txt first so the sprite pass below can resample.
+            foreach (ZipArchiveEntry entry in zip.Entries)
+            {
+                string path = entry.FullName.Replace('\\', '/');
+                if (path == SkinScaleSettings.FileName)
+                {
+                    byte[] scaleData;
+                    using (Stream stream = entry.Open())
+                    {
+                        if (!TryReadLimited(stream, MpSkinRules.MaxEntryBytes, out scaleData))
+                            return Reject(package);
+                    }
+                    HashPart(content, path, scaleData);
+                    var warnings = new List<string>();
+                    package.Scale = SkinScaleSettings.Parse(Encoding.UTF8.GetString(scaleData), warnings);
+                    foreach (string warning in warnings)
+                        SpriteReplacerPlugin.Log.LogWarning("Remote " + warning);
+                }
+            }
+
             int entries = 0;
             int total = 0;
             long pixels = 0;
@@ -78,6 +104,7 @@ internal sealed class MpSkinPackage
                 if (path.Contains("..") || path.StartsWith("/")) return Reject(package);
 
                 string[] parts = path.Split('/');
+                if (parts.Length == 1 && parts[0] == SkinScaleSettings.FileName) continue;
                 if (parts.Length != 2) continue;
 
                 string folder = parts[0];
@@ -129,6 +156,18 @@ internal sealed class MpSkinPackage
                     continue;
                 }
 
+                // The sender's scale.txt resizes the shared sprites too.
+                if (package.Scale.HasSpriteScale)
+                {
+                    Texture2D scaled = SkinScaleApplier.ScaleTexture(texture,
+                        package.Scale.ScaleX, package.Scale.ScaleY);
+                    if (!ReferenceEquals(scaled, texture))
+                    {
+                        UnityEngine.Object.Destroy(texture);
+                        texture = scaled;
+                    }
+                }
+
                 Sprite sprite = Sprite.Create(texture,
                     new Rect(0, 0, texture.width, texture.height),
                     new Vector2(0.5f, 0.5f), 8f);
@@ -171,6 +210,19 @@ internal sealed class MpSkinPackage
     {
         package.Dispose();
         return null;
+    }
+
+    private static void AddScaleFile(ZipArchive zip, string root, SHA256 content)
+    {
+        string scalePath = Path.Combine(root, SkinScaleSettings.FileName);
+        if (!File.Exists(scalePath)) return;
+
+        byte[] data = File.ReadAllBytes(scalePath);
+        HashPart(content, SkinScaleSettings.FileName, data);
+
+        ZipArchiveEntry entry = zip.CreateEntry(SkinScaleSettings.FileName);
+        using Stream target = entry.Open();
+        target.Write(data, 0, data.Length);
     }
 
     private static void AddFolder(ZipArchive zip, string folder, string entryFolder,

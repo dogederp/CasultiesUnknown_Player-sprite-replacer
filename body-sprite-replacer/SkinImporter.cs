@@ -324,6 +324,21 @@ internal static class SkinImporter
             return result;
         }
 
+        // A scale.txt in the source folder travels with the import.
+        string sourceScale = Path.Combine(sourceDir, SkinScaleSettings.FileName);
+        if (File.Exists(sourceScale))
+        {
+            var scaleWarnings = new List<string>();
+            SkinScaleSettings parsed = SkinScaleSettings.LoadFromFile(sourceScale, scaleWarnings);
+            foreach (string warning in scaleWarnings)
+                result.Warnings.Add(warning);
+            if (parsed.HasSpriteScale || parsed.Hitbox)
+            {
+                result.Warnings.Add("This skin sets scaleX=" + parsed.ScaleX +
+                    " scaleY=" + parsed.ScaleY + " hitbox=" + parsed.Hitbox + ".");
+            }
+        }
+
         string targetRoot = SpriteReplacerPlugin.SlotDirectory(slot, species);
         if (SamePath(sourceDir, targetRoot))
         {
@@ -468,6 +483,11 @@ internal static class SkinImporter
                 string targetWoundDir = Path.Combine(targetRoot, "WoundView");
                 if (Directory.Exists(targetWoundDir)) Directory.Delete(targetWoundDir, true);
             }
+
+            // The slot keeps its own scale.txt unless the import brings one.
+            string sourceScale = Path.Combine(sourceDir, SkinScaleSettings.FileName);
+            if (File.Exists(sourceScale))
+                File.Copy(sourceScale, Path.Combine(targetRoot, SkinScaleSettings.FileName), true);
 
             return true;
         }
@@ -730,6 +750,10 @@ internal static class SkinImporter
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
         }
 
+        string scaleFile = Path.Combine(targetRoot, SkinScaleSettings.FileName);
+        if (File.Exists(scaleFile))
+            File.Copy(scaleFile, Path.Combine(backup, SkinScaleSettings.FileName), true);
+
         PruneBackups(slot, species, SpriteReplacerPlugin.BackupCount);
         return backup;
     }
@@ -820,6 +844,13 @@ internal static class SkinImporter
             foreach (string file in Directory.GetFiles(source))
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
         }
+
+        string backupScale = Path.Combine(backup, SkinScaleSettings.FileName);
+        string targetScale = Path.Combine(targetRoot, SkinScaleSettings.FileName);
+        if (File.Exists(backupScale))
+            File.Copy(backupScale, targetScale, true);
+        else if (File.Exists(targetScale))
+            File.Delete(targetScale);
     }
 
     private static string[] GetPngFiles(string folder)

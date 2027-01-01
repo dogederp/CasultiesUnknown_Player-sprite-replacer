@@ -110,6 +110,7 @@ internal static class MpBody
             binding = _localBody.gameObject.AddComponent<BodySkinBinding>();
 
         binding.Bind(_localBody, sprites);
+        SkinScaleApplier.ApplyToBody(_localBody, SpriteReplacerPlugin.ActiveScale);
     }
 
     internal static bool HasLocalBody

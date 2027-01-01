@@ -135,6 +135,30 @@ Body/
 
 A different image size is allowed. The mod shows a warning, and the sprite can look larger or smaller in the game.
 
+### Per-skin scale (width / height) and hitbox
+
+Each slot can resize its sprites with a `scale.txt` file in the slot folder, next to `Body`/`Head`:
+
+```text
+CustomSprites/Exp/slot1/
+  scale.txt
+  Body/...
+  Head/...
+```
+
+```text
+# one key=value per line, # starts a comment
+scaleX=1.5     # width multiplier, 1.0 = stock size (aliases: width, widthScale)
+scaleY=0.8     # height multiplier (aliases: height, heightScale)
+hitbox=true    # also resize the body hitbox by the same factors
+```
+
+- `scaleX`/`scaleY` are clamped to 0.05–20. The sprites are resampled at load, so the size applies to the body, the head, side sprites, and the slot preview. The `WoundView` keeps its original size.
+- `hitbox=true` also scales the body collider (`Body.col`) by the same factors, so the hitbox matches the bigger or smaller sprite. The game reapplies the collider size from its internal base size every physics frame, so the mod writes that base size and the crouch shrink stays proportional. Switching back to `default` (or a slot without `hitbox=true`) restores the original hitbox.
+- Use the **Scale** button on a skin card in the menu to edit these values without touching the file. **Save** writes `scale.txt` and reloads the slot when it is active; **Reset** deletes the file.
+- A `scale.txt` inside a folder you import with **Switch** is copied into the slot. A backup of the slot also keeps its `scale.txt`.
+- In multiplayer the `scale.txt` is included in the shared skin package, so other players see the same sprite size. The hitbox change stays local to your own body.
+
 The nosebleed sprite is optional. Put `experimentNosebleed.png` in the slot's `Head` folder to change it. If the file is absent, the game default stays.
 
 You can also use **Switch** to import a prepared skin folder. The folder must contain a `Body`, `Head`, or `WoundView` subfolder. The PNG file names must match the game sprites exactly. The importer warns about missing names.
