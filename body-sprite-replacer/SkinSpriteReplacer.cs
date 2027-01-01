@@ -4,7 +4,7 @@ using UnityEngine;
 
 // One renderer that belongs to a skinned body. The setter patch maps any
 // sprite the game assigns by name, so expressions and limb changes keep the
-// custom look.
+// custom look. The limb copy selects a per-limb file when the skin has one.
 public sealed class SkinSpriteReplacer : MonoBehaviour
 {
     public SpriteRenderer Renderer { get; private set; }
@@ -12,6 +12,7 @@ public sealed class SkinSpriteReplacer : MonoBehaviour
     public bool Active { get; private set; }
     public IReadOnlyDictionary<string, Sprite> Sprites { get; private set; }
     public Body Body { get; private set; }
+    internal LimbSide LimbPart { get; private set; }
 
     public static SkinSpriteReplacer Attach(SpriteRenderer renderer,
         IReadOnlyDictionary<string, Sprite> sprites, Body body = null)
@@ -28,6 +29,7 @@ public sealed class SkinSpriteReplacer : MonoBehaviour
         replacer.Renderer = renderer;
         replacer.Sprites = sprites;
         replacer.Body = body;
+        replacer.LimbPart = LimbParts.Of(renderer.gameObject.name);
         return replacer;
     }
 
@@ -35,6 +37,7 @@ public sealed class SkinSpriteReplacer : MonoBehaviour
     {
         Sprites = sprites;
         Body = body;
+        if (Renderer != null) LimbPart = LimbParts.Of(Renderer.gameObject.name);
         Apply();
     }
 
@@ -49,7 +52,7 @@ public sealed class SkinSpriteReplacer : MonoBehaviour
             return;
         }
 
-        if (SpriteReplacerPlugin.TryGetSprite(Sprites, Renderer.sprite.name, Body,
+        if (SpriteReplacerPlugin.TryGetSprite(Sprites, Renderer.sprite.name, Body, LimbPart,
             out Sprite replacement, out bool side))
         {
             Renderer.sprite = replacement;
@@ -63,7 +66,7 @@ public sealed class SkinSpriteReplacer : MonoBehaviour
         result = value;
         if (!Active || value == null || Sprites == null) return false;
 
-        if (!SpriteReplacerPlugin.TryGetSprite(Sprites, value.name, Body,
+        if (!SpriteReplacerPlugin.TryGetSprite(Sprites, value.name, Body, LimbPart,
             out Sprite replacement, out bool side))
         {
             SpriteReplacerPlugin.ApplySideFlip(Renderer, false, Body);
